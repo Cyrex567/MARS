@@ -1,15 +1,3 @@
-"""
-calibrate_v3.py - Surgical Precision Camera-Robot Calibration
-
-Improvements over v2:
-1. Uses 6+ calibration points (overdetermined system)
-2. Averages multiple TCP readings per point (reduces noise)
-3. Uses cv2.estimateAffine2D with RANSAC (outlier rejection)
-4. Reports reprojection error before saving
-5. Zoom preview for precise clicking
-6. Auto-closes gripper for consistent tool tip visibility
-"""
-
 import cv2
 import numpy as np
 import rtde_io
@@ -35,7 +23,7 @@ USE_MARKER_POSITION = True
 
 # Calibration points - using a 3x2 grid for 6 points
 # These are approximate pixel positions where the markers will be drawn
-# The actual positions will be determined by your camera's field of view
+# The actual positions will be determined by the webcam FOV.
 # Adjusted for UR3 reachability (points moved closer together)
 CALIBRATION_GRID = {
     "TOP-LEFT":      (0.15, 0.30),   # (x_ratio, y_ratio) from top-left
@@ -66,7 +54,7 @@ def close_gripper(io_interface):
     """Close the gripper and wait for it to settle."""
     print("🔧 Closing gripper for calibration...")
     io_interface.setToolDigitalOut(TOOL_OUTPUT_PIN, True)
-    time.sleep(1.5)  # RG2 needs time to fully close
+    time.sleep(1.5) 
     print("   ✅ Gripper closed.")
 
 
@@ -78,7 +66,7 @@ def get_averaged_tcp_pose(rtde_r, num_samples=NUM_POSE_SAMPLES):
     poses = []
     for _ in range(num_samples):
         pose = rtde_r.getActualTCPPose()
-        poses.append([pose[0], pose[1]])  # Only X, Y for 2D calibration
+        poses.append([pose[0], pose[1]])
         time.sleep(POSE_SAMPLE_DELAY)
     
     avg_pose = np.mean(poses, axis=0)
@@ -88,10 +76,7 @@ def get_averaged_tcp_pose(rtde_r, num_samples=NUM_POSE_SAMPLES):
 
 
 def draw_target_marker(frame, x, y, size=30, color=(0, 255, 255), active=False):
-    """
-    Draw a target crosshair marker at the specified position.
-    Active markers are larger and brighter.
-    """
+
     if active:
         # Active target: larger, pulsing effect
         color = (0, 255, 0)  # Bright green
@@ -315,7 +300,7 @@ def main():
     dst_pts = np.array(robot_coords, dtype=np.float32)
     
     # Use estimateAffine2D with RANSAC for robustness
-    # This is better than findHomography for planar calibration
+    # This is better than findSHomography for planar calibration
     matrix, inliers = cv2.estimateAffine2D(src_pts, dst_pts, method=cv2.RANSAC)
     
     if matrix is None:
@@ -385,3 +370,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
