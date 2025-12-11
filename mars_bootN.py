@@ -3,8 +3,8 @@ from rich.console import Console
 from rich.text import Text
 
 # Configuration
-LOGO_PATH = "/mars_logo.png" # Make sure this matches where you saved it
-WIDTH = 80  # Adjust this to make the logo bigger/smaller
+LOGO_PATH = "/mars_logo.png" 
+WIDTH = 80  
 
 def print_mars_logo():
     console = Console()
@@ -52,4 +52,5 @@ def print_mars_logo():
     console.print("\n")
 
 if __name__ == "__main__":
+
     print_mars_logo()
