@@ -1,17 +1,3 @@
-"""
-mars_v1.py - MARS Complete Fill-Cap-Pickup-Delivery Workflow
-Medical Autonomous Robotic System v1.0
-
-Workflow:
-1. Boot animation + init
-2. Detect test tube (TTA + confirmation)
-3. Simulated filling (5s)
-4. Pick up cap from CAP_POSITION
-5. Cap the test tube (with wrist rotation)
-6. Pick up capped tube
-7. Deliver to GOAL_POSITION
-8. Return to HOME_POSITION
-"""
 
 import cv2
 import numpy as np
@@ -30,7 +16,7 @@ import os
 def animated_boot():
     """Display animated ASCII boot sequence."""
     try:
-        from mars_bootN import print_mars_logo
+        from mars_boot import print_mars_logo
         print_mars_logo()
         time.sleep(1)
     except ImportError:
@@ -91,56 +77,85 @@ def filling_animation(duration=5):
 # =============================================================================
 
 try:
-    from configN import (
-        # Robot Connection
+    from config import (
         ROBOT_HOST, WEBCAM_INDEX, TOOL_OUTPUT_PIN, GRIPPER_WAIT_TIME,
-        # Calibration
         CALIBRATION_MATRIX_PATH, CALIBRATION_METADATA_PATH,
         CALIBRATION_OFFSET_X, CALIBRATION_OFFSET_Y, CALIBRATION_OFFSET_Z,
-        # Motion
         APPROACH_HEIGHT, CARRY_HEIGHT, PICK_HEIGHT, MOVE_SPEED, MOVE_ACCEL,
-        SLOW_SPEED, SLOW_ACCEL, JOINT_SPEED, JOINT_ACCEL,
-        # Positions
         HOME_POSITION, GOAL_POSITION, CAP_POSITION,
-        # Detection
         TARGET_CLASS, CONF_THRESHOLD, NMS_THRESHOLD, MODEL_PATH,
-        # Workspace
         WORKSPACE_X_MIN, WORKSPACE_X_MAX, WORKSPACE_Y_MIN, WORKSPACE_Y_MAX,
-        WORKSPACE_Z_MIN, WORKSPACE_Z_MAX, MAX_Z_HEIGHT,
-        # Filling
-        FILLING_OFFSET, FILL_HEIGHT_OFFSET,
-        # Capping
-        CAPPING_OFFSET_X, CAPPING_OFFSET_Y, CAP_ROTATION_ANGLE,
-        CAPPING_WAIT_TIME, CAP_HEIGHT,
-        # Delivery
-        DELIVERY_OFFSET_Z,
-        # Force Sensing
-        FORCE_THRESHOLD, DESCENT_SPEED, DESCENT_STEP, CHECK_INTERVAL,
-        # AI Inference
-        INPUT_WIDTH, INPUT_HEIGHT,
-        # TTA
-        ENABLE_TTA, TTA_HFLIP, TTA_BRIGHTNESS, TTA_BRIGHTNESS_FACTORS,
-        TTA_MULTI_SCALE, TTA_SCALES,
-        # Enhancement
-        ENABLE_ENHANCEMENT, ENHANCE_CLAHE, ENHANCE_DENOISE, ENHANCE_SHARPEN,
-        # Grab Offset
-        GRAB_OFFSET_X_PIXELS, GRAB_OFFSET_Y_PIXELS,
-        # Detection Filters
-        MAX_ASPECT_RATIO,
-        # Class Labels
-        CLASSES
+        WORKSPACE_Z_MIN, WORKSPACE_Z_MAX
     )
     CONFIG_LOADED = True
 except ImportError as e:
     print(f"⚠️  Config import error: {e}")
     CONFIG_LOADED = False
-    # Fallbacks for critical values only
+    # Fallbacks
     ROBOT_HOST = '192.168.1.62'
     WEBCAM_INDEX = 0
-    raise SystemExit("❌ configN.py is required. Please ensure it exists.")
+    TOOL_OUTPUT_PIN = 0
+    GRIPPER_WAIT_TIME = 2.0
+    CALIBRATION_MATRIX_PATH = 'calibration_matrix.npy'
+    CALIBRATION_METADATA_PATH = 'calibration_metadata.npy'
+    CALIBRATION_OFFSET_X = 0.0
+    CALIBRATION_OFFSET_Y = 0.16
+    CALIBRATION_OFFSET_Z = 0.25
+    APPROACH_HEIGHT = 0.23
+    CARRY_HEIGHT = 0.28
+    PICK_HEIGHT = 0.17
+    MOVE_SPEED = 0.1
+    MOVE_ACCEL = 0.3
+    HOME_POSITION = [0.0, -0.3, 0.4, 0.0, 3.14159, 0.0]
+    GOAL_POSITION = [-0.15, -0.25, 0.55, 0.0, 3.14159, 0.0]
+    CAP_POSITION = [0.1, -0.2, 0.4, 0.0, 3.14159, 0.0]
+    TARGET_CLASS = 'Test tube'
+    CONF_THRESHOLD = 0.35
+    NMS_THRESHOLD = 0.45
+    MODEL_PATH = 'best.onnx'
+    WORKSPACE_X_MIN, WORKSPACE_X_MAX = -0.5, 0.5
+    WORKSPACE_Y_MIN, WORKSPACE_Y_MAX = -0.5, 0.5
+    WORKSPACE_Z_MIN, WORKSPACE_Z_MAX = 0.1, 0.6
 
-# Derived constants
-FILL_HEIGHT = PICK_HEIGHT + FILL_HEIGHT_OFFSET  # 3cm lower than pick height
+# Try to import FILLING_OFFSET, default to 0.08m (8cm offset)
+try:
+    from config import FILLING_OFFSET
+except ImportError:
+    FILLING_OFFSET = 0.08  # 8cm offset in X
+
+
+# =============================================================================
+# LOCAL SETTINGS
+# =============================================================================
+
+INPUT_WIDTH = 640
+INPUT_HEIGHT = 640
+SLOW_SPEED = 0.05  # Slower for safety
+SLOW_ACCEL = 0.1
+FILL_HEIGHT = PICK_HEIGHT - 0.03  # 3cm lower than pick height for filling
+
+# Capping parameters (separate from filling)
+CAPPING_OFFSET_X = -0.005    # X offset: -0.5cm
+CAPPING_OFFSET_Y = -0.010    # Y offset: 1.0cm to the right
+CAP_ROTATION_ANGLE = 6.28    # 360 degrees = 2*pi radians (full turn)
+CAPPING_WAIT_TIME = 1.0      # Wait before capping (seconds)
+CAP_HEIGHT = 0.48388 - 0.01  # 1cm below HOME Z (home_z = 0.48388)
+
+# Delivery parameters
+DELIVERY_OFFSET_Z = 0.02     # Z offset: +2cm higher for delivery
+
+# TTA Settings
+ENABLE_TTA = True
+TTA_HFLIP = True
+TTA_BRIGHTNESS = True
+TTA_BRIGHTNESS_FACTORS = [0.9, 1.0, 1.1]
+
+# Class labels
+CLASSES = [
+    'Beaker', 'Burette', 'Conical Flask', 'Flat Bottom Flask', 'Funnel',
+    'Measuring Cylinder', 'Pear shaped flask', 'Pipette', 'Reagent Bottle',
+    'Round Bottom Flask', 'Test tube', 'Titrarion', 'Vial', 'Volumetric flask', 'Wash Bottle'
+]
 
 
 # =============================================================================
@@ -160,6 +175,8 @@ class RobotState:
 
 state = RobotState()
 
+# Maximum allowed Z height (HOME Z)
+MAX_Z_HEIGHT = 0.48388  # HOME_POSITION[2]
 
 def safe_z(z):
     """Clamp Z value to never exceed HOME height (prevents protective stop)."""
@@ -256,14 +273,34 @@ def rotate_wrist_3(delta_angle):
     target_joints[5] += delta_angle
     
     # Move in joint space - only wrist 3 rotates
-    state.rtde_c.moveJ(target_joints, JOINT_SPEED, JOINT_ACCEL)
+    joint_speed = 0.3  # rad/s (slow and controlled)
+    joint_accel = 0.5  # rad/s^2
+    state.rtde_c.moveJ(target_joints, joint_speed, joint_accel)
     
     print("   ✅ Wrist 3 rotation complete.")
 
 
 # =============================================================================
-# IMAGE ENHANCEMENT
+# IMAGE ENHANCEMENT (Full from main_v2)
 # =============================================================================
+
+# Enhancement settings
+ENABLE_ENHANCEMENT = True
+ENHANCE_CLAHE = True
+ENHANCE_DENOISE = False
+ENHANCE_SHARPEN = True
+
+# TTA Settings
+TTA_MULTI_SCALE = True
+TTA_SCALES = [0.9, 1.0, 1.1]
+
+# Grab offset (pixels)
+GRAB_OFFSET_X_PIXELS = 0
+GRAB_OFFSET_Y_PIXELS = -50  # Grab 50 pixels above center (towards cap)
+
+# Aspect ratio filter
+MAX_ASPECT_RATIO = 0.7
+
 
 def enhance_image(image_bgr):
     """
